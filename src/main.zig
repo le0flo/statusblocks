@@ -17,6 +17,7 @@ const std = @import("std");
 
 const cpu = @import("cpu.zig");
 const mem = @import("mem.zig");
+const bat = @import("bat.zig");
 const dt = @import("dt.zig");
 
 const Init = std.process.Init;
@@ -45,6 +46,10 @@ pub fn main(init: Init) !void {
     var mem_buffer: [256]u8 = undefined;
     var mem_writer: Writer = .fixed(&mem_buffer);
 
+    // Battery Capacity
+    var bat_buffer: [256]u8 = undefined;
+    var bat_writer: Writer = .fixed(&bat_buffer);
+
     // Date & Time
     const clock_real = Clock.real;
     var now: Timestamp = undefined;
@@ -59,11 +64,13 @@ pub fn main(init: Init) !void {
 
         try cpu.fmtCpuUsage(&cpu_writer, &total, &idle);
         try mem.fmtMemUsage(&mem_writer);
+        try bat.fmtBatteryCapacity(io, &bat_writer);
         try dt.fmtDateTime(&now, &time_writer, &date_writer);
 
-        try stdout_writer.print("cpu: {s} | ram: {s} | {s}, {s}\n", .{
+        try stdout_writer.print("cpu: {s} | ram: {s} | bat: {s} | {s}, {s}\n", .{
             cpu_writer.buffered(),
             mem_writer.buffered(),
+            bat_writer.buffered(),
             date_writer.buffered(),
             time_writer.buffered(),
         });
