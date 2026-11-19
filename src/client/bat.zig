@@ -22,7 +22,6 @@ const Io = std.Io;
 const Dir = Io.Dir;
 const File = Io.File;
 const Iterator = Dir.Iterator;
-const Reader = File.Reader;
 const Writer = Io.Writer;
 const Walker = Dir.Walker;
 
@@ -41,10 +40,11 @@ pub fn fmtBatteryCapacity(io: Io, writer: *Writer) !void {
             const file: File = try dir.openFile(io, path, .{});
             defer file.close(io);
 
-            var stream: Reader = file.readerStreaming(io, &buffer);
+            var file_reader: File.Reader = file.readerStreaming(io, &buffer);
+            const reader = &file_reader.interface;
 
             var capacity: u8 = 0;
-            while (stream.interface.takeByte()) |digit| {
+            while (reader.takeByte()) |digit| {
                 if (digit >= '0' and digit <= '9') {
                     capacity = (capacity * 10) + (digit - '0');
                 }
