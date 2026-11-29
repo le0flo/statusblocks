@@ -69,7 +69,7 @@ pub fn fmtDateTime(now: *Timestamp, time_writer: *Writer, date_writer: *Writer) 
         week_d,
         year.year,
         month.month.numeric(),
-        month.day_index,
+        month.day_index + 1,
     });
 }
 
