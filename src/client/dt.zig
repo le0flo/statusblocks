@@ -21,11 +21,12 @@ const EpochSeconds = std.time.epoch.EpochSeconds;
 const Month = std.time.epoch.Month;
 const MonthAndDay = std.time.epoch.MonthAndDay;
 const YearAndDay = std.time.epoch.YearAndDay;
-
 const getDaysInMonth = std.time.epoch.getDaysInMonth;
 
-const Timestamp = std.Io.Timestamp;
-const Writer = std.Io.Writer;
+const Io = std.Io;
+const Clock = Io.Clock;
+const Timestamp = Io.Timestamp;
+const Writer = Io.Writer;
 
 // Using italian day names and order
 const WeekDay = enum(u3) {
@@ -47,7 +48,16 @@ const WeekDay = enum(u3) {
     }
 };
 
-pub fn fmtDateTime(now: *Timestamp, time_writer: *Writer, date_writer: *Writer) !void {
+var buffer: [256]u8 = undefined;
+var writer: Writer = .fixed(&buffer);
+
+const clock_real: Clock = Clock.real;
+
+pub var enabled: bool = false;
+
+pub fn print(io: Io) ![]u8 {
+    var now: Timestamp = clock_real.now(io);
+
     var epoch_s: EpochSeconds = .{ .secs = @intCast(now.toSeconds() + utcDstSeconds(now)) };
     var ds: DaySeconds = epoch_s.getDaySeconds();
 
@@ -57,24 +67,22 @@ pub fn fmtDateTime(now: *Timestamp, time_writer: *Writer, date_writer: *Writer) 
 
     const week_d: WeekDay = .fromTimestamp(&epoch_s);
 
-    _ = time_writer.consumeAll();
-    try time_writer.print("{d:0>2}:{d:0>2}:{d:0>2}", .{
+    _ = writer.consumeAll();
+    try writer.print("{t} {d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}", .{
+        week_d,
+        year.year,
+        month.month.numeric(),
+        month.day_index + 1,
         ds.getHoursIntoDay(),
         ds.getMinutesIntoHour(),
         ds.getSecondsIntoMinute(),
     });
 
-    _ = date_writer.consumeAll();
-    try date_writer.print("{t} {d:0>4}-{d:0>2}-{d:0>2}", .{
-        week_d,
-        year.year,
-        month.month.numeric(),
-        month.day_index + 1,
-    });
+    return writer.buffered();
 }
 
 // Using italian (Europe/Rome) utc distance law
-pub fn utcDstSeconds(now: *Timestamp) u16 {
+fn utcDstSeconds(now: Timestamp) u16 {
     var utc_s: EpochSeconds = .{ .secs = @intCast(now.toSeconds()) };
     var utc_day = utc_s.getEpochDay();
     var utc_year = utc_day.calculateYearDay();
@@ -91,8 +99,6 @@ pub fn utcDstSeconds(now: *Timestamp) u16 {
         const epoch_day_last = epoch_day_first + day_last - 1;
         const weekday: u64 = (epoch_day_last + 3) % 7;
         const sunday = epoch_day_last - epoch_day_first - weekday;
-
-        std.debug.print("{d}\n", .{sunday});
 
         if (utc_month_n == 3 and utc_month.day_index > sunday) {
             dst_h += 1;

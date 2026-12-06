@@ -14,7 +14,6 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 const std = @import("std");
-
 const enums = std.enums;
 const linux = std.os.linux;
 const mem = std.mem;
@@ -37,12 +36,20 @@ const ParserState = enum(i5) {
     }
 };
 
-pub fn fmtCpuUsage(writer: *Writer, prev_total: *i64, prev_idle: *i64) !void {
+var buffer: [256]u8 = undefined;
+var writer: Writer = .fixed(&buffer);
+
+var prev_total: i64 = 0;
+var prev_idle: i64 = 0;
+
+pub var enabled: bool = false;
+
+pub fn print() ![]u8 {
     _ = writer.consumeAll();
 
     const fd: linux.fd_t = @intCast(linux.open("/proc/stat", .{}, 0));
     if (fd < 0) {
-        try writer.print("cannot open /proc/stat", .{});
+        try writer.print("cpu: - %", .{});
     } else {
         var state: ParserState = .LABEL;
         var values: [8]i64 = undefined;
@@ -90,16 +97,18 @@ pub fn fmtCpuUsage(writer: *Writer, prev_total: *i64, prev_idle: *i64) !void {
             };
         }
 
-        const d_total: i64 = total - prev_total.*;
-        const d_idle: i64 = idle - prev_idle.*;
+        const d_total: i64 = total - prev_total;
+        const d_idle: i64 = idle - prev_idle;
 
         const f_num: f64 = @floatFromInt(d_total - d_idle);
         const f_den: f64 = @floatFromInt(d_total);
 
         _ = writer.consumeAll();
-        try writer.print("{d:5.1} %", .{100 * (f_num / f_den)});
+        try writer.print("cpu: {d:5.1} %", .{100 * (f_num / f_den)});
 
-        prev_total.* = total;
-        prev_idle.* = idle;
+        prev_total = total;
+        prev_idle = idle;
     }
+
+    return writer.buffered();
 }

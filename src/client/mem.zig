@@ -14,7 +14,6 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 const std = @import("std");
-
 const linux = std.os.linux;
 const mem = std.mem;
 
@@ -28,12 +27,17 @@ const ParserState = enum {
     UNIT,
 };
 
-pub fn fmtMemUsage(writer: *Writer) !void {
+var buffer: [256]u8 = undefined;
+var writer: Writer = .fixed(&buffer);
+
+pub var enabled: bool = false;
+
+pub fn print() ![]u8 {
     _ = writer.consumeAll();
 
     const fd: linux.fd_t = @intCast(linux.open("/proc/meminfo", .{}, 0));
     if (fd < 0) {
-        try writer.print("cannot open /proc/meminfo", .{});
+        try writer.print("ram: - / - MB", .{});
     } else {
         var state: ParserState = .LABEL;
         var mem_total: u32 = 0;
@@ -93,6 +97,8 @@ pub fn fmtMemUsage(writer: *Writer) !void {
         _ = linux.close(fd);
 
         _ = writer.consumeAll();
-        try writer.print("{d:6} / {d} MB", .{ (mem_total - mem_available) / 1024, mem_total / 1024 });
+        try writer.print("ram: {d:6} / {d} MB", .{ (mem_total - mem_available) / 1024, mem_total / 1024 });
     }
+
+    return writer.buffered();
 }

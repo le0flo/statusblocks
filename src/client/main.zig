@@ -22,60 +22,55 @@ const dt = @import("dt.zig");
 
 const Init = std.process.Init;
 
-const Clock = std.Io.Clock;
 const File = std.Io.File;
-const Timestamp = std.Io.Timestamp;
-const Writer = std.Io.Writer;
+
+const ProgramError = error{PeriodParseError};
 
 var running: bool = true;
 
 pub fn main(init: Init) !void {
-    // Init
     const io = init.io;
-    var stdout_buffer: [1024]u8 = undefined;
+    const arena = init.arena.allocator();
+
+    var stdout_buffer: [512]u8 = undefined;
     var stdout_file_writer: File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
 
-    // CPU usage
-    var total: i64 = 0;
-    var idle: i64 = 0;
-    var cpu_buffer: [256]u8 = undefined;
-    var cpu_writer: Writer = .fixed(&cpu_buffer);
-
-    // Memory Usage
-    var mem_buffer: [256]u8 = undefined;
-    var mem_writer: Writer = .fixed(&mem_buffer);
-
-    // Battery Capacity
-    var bat_buffer: [256]u8 = undefined;
-    var bat_writer: Writer = .fixed(&bat_buffer);
-
-    // Date & Time
-    const clock_real = Clock.real;
-    var now: Timestamp = undefined;
-
-    var time_buffer: [256]u8 = undefined;
-    var time_writer: Writer = .fixed(&time_buffer);
-    var date_buffer: [256]u8 = undefined;
-    var date_writer: Writer = .fixed(&date_buffer);
+    var period: u32 = 100;
+    const args = try init.minimal.args.toSlice(arena);
+    for (args, 0..) |arg, i| {
+        if (i > 0 and arg[0] == '-' and arg.len >= 2) {
+            if (arg[1] == 'T' and arg.len > 2) {
+                period = 0;
+                for (arg[2..]) |c| {
+                    if (c < '0' or c > '9') return ProgramError.PeriodParseError;
+                    period = (period * 10) + (c - '0');
+                }
+            } else {
+                for (arg[1..]) |c| {
+                    switch (c) {
+                        'c' => cpu.enabled = true,
+                        'm' => mem.enabled = true,
+                        'b' => bat.enabled = true,
+                        't' => dt.enabled = true,
+                        else => {},
+                    }
+                }
+            }
+        }
+    }
 
     while (running) {
-        now = clock_real.now(io);
+        try stdout_writer.print("|", .{});
 
-        try cpu.fmtCpuUsage(&cpu_writer, &total, &idle);
-        try mem.fmtMemUsage(&mem_writer);
-        try bat.fmtBatteryCapacity(io, &bat_writer);
-        try dt.fmtDateTime(&now, &time_writer, &date_writer);
+        if (cpu.enabled) try stdout_writer.print(" {s} |", .{cpu.print() catch "cpu: err"});
+        if (mem.enabled) try stdout_writer.print(" {s} |", .{mem.print() catch "mem: err"});
+        if (bat.enabled) try stdout_writer.print(" {s} |", .{bat.print(io) catch "bat: err"});
+        if (dt.enabled) try stdout_writer.print(" {s} |", .{dt.print(io) catch "dt: err"});
 
-        try stdout_writer.print("cpu: {s} | ram: {s} | bat: {s} | {s}, {s}\n", .{
-            cpu_writer.buffered(),
-            mem_writer.buffered(),
-            bat_writer.buffered(),
-            date_writer.buffered(),
-            time_writer.buffered(),
-        });
+        try stdout_writer.print("\n", .{});
         try stdout_writer.flush();
 
-        try io.sleep(.fromMilliseconds(100), .awake);
+        try io.sleep(.fromMilliseconds(period), .awake);
     }
 }

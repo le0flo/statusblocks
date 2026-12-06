@@ -14,10 +14,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 const std = @import("std");
-
 const mem = std.mem;
 
 const Allocator = mem.Allocator;
+
 const Io = std.Io;
 const Dir = Io.Dir;
 const File = Io.File;
@@ -25,17 +25,22 @@ const Iterator = Dir.Iterator;
 const Writer = Io.Writer;
 const Walker = Dir.Walker;
 
-pub fn fmtBatteryCapacity(io: Io, writer: *Writer) !void {
+var buffer: [256]u8 = undefined;
+var writer: Writer = .fixed(&buffer);
+
+pub var enabled: bool = false;
+
+pub fn print(io: Io) ![]u8 {
     _ = writer.consumeAll();
 
     const dir: Dir = try .openDirAbsolute(io, "/sys/class/power_supply", .{ .iterate = true });
     defer dir.close(io);
 
-    var buffer: [256]u8 = undefined;
+    var bf: [256]u8 = undefined;
     var it: Iterator = dir.iterate();
     while (try it.next(io)) |entry| {
         if (entry.kind == .sym_link and mem.startsWith(u8, entry.name, "BAT")) {
-            const path: []u8 = try mem.print(&buffer, "{s}/capacity", .{entry.name});
+            const path: []u8 = try mem.print(&bf, "{s}/capacity", .{entry.name});
 
             const file: File = try dir.openFile(io, path, .{});
             defer file.close(io);
@@ -50,11 +55,13 @@ pub fn fmtBatteryCapacity(io: Io, writer: *Writer) !void {
                 }
             } else |_| {}
 
-            try writer.print("{d} %", .{capacity});
+            try writer.print("bat {d:3} %", .{capacity});
 
-            return;
+            return writer.buffered();
         }
     }
 
-    try writer.print("- %", .{});
+    try writer.print("bat: - %", .{});
+
+    return writer.buffered();
 }
