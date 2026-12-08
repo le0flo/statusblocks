@@ -55,7 +55,7 @@ pub fn print(io: Io) ![]u8 {
                 }
             } else |_| {}
 
-            try writer.print("bat {d:3} %", .{capacity});
+            try writer.print("bat: {d:3} %", .{capacity});
 
             return writer.buffered();
         }

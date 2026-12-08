@@ -37,7 +37,7 @@ pub fn print() ![]u8 {
 
     const fd: linux.fd_t = @intCast(linux.open("/proc/meminfo", .{}, 0));
     if (fd < 0) {
-        try writer.print("ram: - / - MB", .{});
+        try writer.print("mem: - / - MB", .{});
     } else {
         var state: ParserState = .LABEL;
         var mem_total: u32 = 0;
@@ -97,7 +97,7 @@ pub fn print() ![]u8 {
         _ = linux.close(fd);
 
         _ = writer.consumeAll();
-        try writer.print("ram: {d:6} / {d} MB", .{ (mem_total - mem_available) / 1024, mem_total / 1024 });
+        try writer.print("mem: {d:6} / {d} MB", .{ (mem_total - mem_available) / 1024, mem_total / 1024 });
     }
 
     return writer.buffered();
