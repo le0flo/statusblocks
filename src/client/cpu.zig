@@ -44,70 +44,81 @@ var prev_idle: i64 = 0;
 
 pub var enabled: bool = false;
 
-pub fn print() ![]u8 {
+pub fn value() !f64 {
     _ = writer.consumeAll();
 
     const fd: linux.fd_t = @intCast(linux.open("/proc/stat", .{}, 0));
-    if (fd < 0) {
-        try writer.print("cpu: - %", .{});
-    } else {
-        var state: ParserState = .LABEL;
-        var values: [8]i64 = undefined;
-        var startReading: bool = false;
 
-        var c: [1]u8 = undefined;
-        while (linux.read(@intCast(fd), &c, 1) > 0) {
-            if (c[0] == ' ' and mem.eql(u8, "cpu", writer.buffered())) {
-                startReading = true;
-                _ = writer.consumeAll();
-            } else if (c[0] >= 'a' and c[0] <= 'z') {
-                _ = try writer.write(&c);
-            } else if (c[0] == '\n') {
-                _ = writer.consumeAll();
-                if (startReading) break;
-            } else if (startReading) {
-                if (c[0] == ' ' and state != .LABEL and state != .STEAL) {
-                    state = @fromBackingInt(@intCast(state.numeric() + 1));
-                    values[state.numeric()] = 0;
-                } else if (c[0] >= '0' and c[0] <= '9') {
-                    switch (state) {
-                        .LABEL => {
-                            state = .USER;
-                            values[state.numeric()] = 0;
-                        },
-                        else => {
-                            values[state.numeric()] = (values[state.numeric()] * 10) + (c[0] - '0');
-                        },
-                    }
+    if (fd < 0) {
+        return error.FileNotFound;
+    }
+
+    var state: ParserState = .LABEL;
+    var values: [8]i64 = undefined;
+    var startReading: bool = false;
+
+    var c: [1]u8 = undefined;
+    while (linux.read(@intCast(fd), &c, 1) > 0) {
+        if (c[0] == ' ' and mem.eql(u8, "cpu", writer.buffered())) {
+            startReading = true;
+            _ = writer.consumeAll();
+        } else if (c[0] >= 'a' and c[0] <= 'z') {
+            _ = try writer.write(&c);
+        } else if (c[0] == '\n') {
+            _ = writer.consumeAll();
+            if (startReading) break;
+        } else if (startReading) {
+            if (c[0] == ' ' and state != .LABEL and state != .STEAL) {
+                state = @fromBackingInt(@intCast(state.numeric() + 1));
+                values[state.numeric()] = 0;
+            } else if (c[0] >= '0' and c[0] <= '9') {
+                switch (state) {
+                    .LABEL => {
+                        state = .USER;
+                        values[state.numeric()] = 0;
+                    },
+                    else => {
+                        values[state.numeric()] = (values[state.numeric()] * 10) + (c[0] - '0');
+                    },
                 }
             }
         }
-        _ = linux.close(fd);
+    }
+    _ = linux.close(fd);
 
-        var total: i64 = 0;
-        var idle: i64 = 0;
-        for (enums.values(ParserState)) |i| {
-            total += switch (i) {
-                .LABEL => 0,
-                else => values[i.numeric()],
-            };
-            idle += switch (i) {
-                .IDLE, .IOWAIT => values[i.numeric()],
-                else => 0,
-            };
-        }
+    var total: i64 = 0;
+    var idle: i64 = 0;
+    for (enums.values(ParserState)) |i| {
+        total += switch (i) {
+            .LABEL => 0,
+            else => values[i.numeric()],
+        };
+        idle += switch (i) {
+            .IDLE, .IOWAIT => values[i.numeric()],
+            else => 0,
+        };
+    }
 
-        const d_total: i64 = total - prev_total;
-        const d_idle: i64 = idle - prev_idle;
+    const d_total: i64 = total - prev_total;
+    const d_idle: i64 = idle - prev_idle;
 
-        const f_num: f64 = @floatFromInt(d_total - d_idle);
-        const f_den: f64 = @floatFromInt(d_total);
+    const f_num: f64 = @floatFromInt(d_total - d_idle);
+    const f_den: f64 = @floatFromInt(d_total);
 
+    prev_total = total;
+    prev_idle = idle;
+
+    _ = writer.consumeAll();
+
+    return 100 * (f_num / f_den);
+}
+
+pub fn print() ![]u8 {
+    if (value()) |usage| {
+        try writer.print("cpu: {d:5.1} %", .{usage});
+    } else |_| {
         _ = writer.consumeAll();
-        try writer.print("cpu: {d:5.1} %", .{100 * (f_num / f_den)});
-
-        prev_total = total;
-        prev_idle = idle;
+        try writer.print("cpu: - %", .{});
     }
 
     return writer.buffered();

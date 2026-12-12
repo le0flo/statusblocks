@@ -30,9 +30,7 @@ var writer: Writer = .fixed(&buffer);
 
 pub var enabled: bool = false;
 
-pub fn print(io: Io) ![]u8 {
-    _ = writer.consumeAll();
-
+pub fn value(io: Io) !u8 {
     const dir: Dir = try .openDirAbsolute(io, "/sys/class/power_supply", .{ .iterate = true });
     defer dir.close(io);
 
@@ -55,13 +53,21 @@ pub fn print(io: Io) ![]u8 {
                 }
             } else |_| {}
 
-            try writer.print("bat: {d:3} %", .{capacity});
-
-            return writer.buffered();
+            return capacity;
         }
     }
 
-    try writer.print("bat: - %", .{});
+    return error.FileNotFound;
+}
+
+pub fn print(io: Io) ![]u8 {
+    _ = writer.consumeAll();
+
+    if (value(io)) |capacity| {
+        try writer.print("bat: {d:3} %", .{capacity});
+    } else |_| {
+        try writer.print("no battery", .{});
+    }
 
     return writer.buffered();
 }
