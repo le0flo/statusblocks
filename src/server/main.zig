@@ -180,8 +180,6 @@ pub fn main(init: Init) !void {
 
     threadFetcher.join();
     threadReport.join();
-
-    try stdout_writer.print("Shutting down\n", .{});
 }
 
 fn loopFetcher(io: Io, server: *Server, state: *State) !void {

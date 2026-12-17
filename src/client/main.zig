@@ -27,8 +27,6 @@ const IpAddress = Io.net.IpAddress;
 
 const ProgramError = error{PeriodParseError};
 
-var online: bool = false;
-
 const Packet = struct {
     cpu_en: bool = false,
     cpu: f64 = 0,
@@ -48,6 +46,7 @@ pub fn main(init: Init) !void {
     const stdout_writer = &stdout_file_writer.interface;
 
     var period: u32 = 100;
+    var online: bool = false;
     var host: []u8 = undefined;
     var host_assigned: bool = false;
     var port: u16 = 6769;
@@ -91,16 +90,7 @@ pub fn main(init: Init) !void {
 
     if (online) {
         const address = try IpAddress.parseIp4((&host).*, port);
-        const stream = try address.connect(io, .{
-            .mode = .stream,
-            .protocol = .tcp,
-        });
-        defer stream.close(io);
-
-        var stream_write_buffer: [1024]u8 = undefined;
-        var stream_writer = stream.writer(io, &stream_write_buffer);
-
-        try stdout_writer.print("Monitor connected to {s}:{d}\n", .{ host, port });
+        var reconnect = true;
 
         var packet: Packet = .{
             .cpu_en = cpu.enabled,
@@ -111,31 +101,67 @@ pub fn main(init: Init) !void {
         var hostname_buffer: [64]u8 = undefined;
         const hostname = try std.posix.gethostname(&hostname_buffer);
 
-        try stream_writer.interface.writeAll(std.mem.asBytes(&hostname.len));
-        try stream_writer.interface.writeAll(hostname);
+        blk: while (true) {
+            const stream = address.connect(io, .{
+                .mode = .stream,
+                .protocol = .tcp,
+            }) catch {
+                try stdout_writer.print("Couldn't connect to {s}:{d}, retrying ...\n", .{ host, port });
+                try io.sleep(.fromMilliseconds(1000), .awake);
+                continue :blk;
+            };
+            reconnect = false;
+            defer stream.close(io);
 
-        while (true) {
-            if (cpu.enabled) packet.cpu = cpu.value() catch 0;
-            if (mem.enabled) {
-                if (mem.values()) |usage| {
-                    packet.mem_t = usage[1];
-                    packet.mem_u = usage[0];
-                } else |_| {
-                    packet.mem_t = 0;
-                    packet.mem_u = 0;
+            var stream_write_buffer: [1024]u8 = undefined;
+            var stream_writer = stream.writer(io, &stream_write_buffer);
+
+            try stdout_writer.print("Monitor connected to {s}:{d}\n", .{ host, port });
+
+            stream_writer.interface.writeAll(std.mem.asBytes(&hostname.len)) catch {
+                reconnect = true;
+                try stdout_writer.print("Connection lost, reconnecting ...\n", .{});
+                try io.sleep(.fromMilliseconds(1000), .awake);
+                continue :blk;
+            };
+            stream_writer.interface.writeAll(hostname) catch {
+                reconnect = true;
+                try stdout_writer.print("Connection lost, reconnecting ...\n", .{});
+                try io.sleep(.fromMilliseconds(1000), .awake);
+                continue :blk;
+            };
+
+            while (online) {
+                if (cpu.enabled) packet.cpu = cpu.value() catch 0;
+                if (mem.enabled) {
+                    if (mem.values()) |usage| {
+                        packet.mem_t = usage[1];
+                        packet.mem_u = usage[0];
+                    } else |_| {
+                        packet.mem_t = 0;
+                        packet.mem_u = 0;
+                    }
                 }
-            }
-            if (bat.enabled) {
-                packet.bat = bat.value(io) catch 0;
-            }
+                if (bat.enabled) {
+                    packet.bat = bat.value(io) catch 0;
+                }
 
-            try stream_writer.interface.writeAll(std.mem.asBytes(&packet));
-            try stream_writer.interface.flush();
+                stream_writer.interface.writeAll(std.mem.asBytes(&packet)) catch {
+                    reconnect = true;
+                    try stdout_writer.print("Connection lost, reconnecting ...\n", .{});
+                    try io.sleep(.fromMilliseconds(1000), .awake);
+                    continue :blk;
+                };
+                stream_writer.interface.flush() catch {
+                    reconnect = true;
+                    try stdout_writer.print("Connection lost, reconnecting ...\n", .{});
+                    try io.sleep(.fromMilliseconds(1000), .awake);
+                    continue :blk;
+                };
 
-            try io.sleep(.fromMilliseconds(period), .awake);
+                try io.sleep(.fromMilliseconds(period), .awake);
+            }
         }
-
-        try stdout_writer.print("Shutting down\n", .{});
     } else {
         while (true) {
             try stdout_writer.print("|", .{});
